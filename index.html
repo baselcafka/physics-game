@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>فيزياء 1 — لعبة القرارات</title>
+<style>
+:root{--bg:#f5f9ff;--card:#fff;--ink:#12233a;--muted:#5b7189;--acc:#0f7c8a;--acc2:#f2a03d;--ok:#1c9e63;--bad:#d64545;--line:#e2ecf7}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;font-size:18px;line-height:1.65;-webkit-text-size-adjust:100%}
+.wrap{max-width:640px;margin:0 auto;padding:16px 14px 48px}
+h1{font-size:26px;margin:6px 0 6px;line-height:1.35}
+h2{font-size:21px;margin:0 0 8px}
+.sub{color:var(--muted);font-size:16px;margin:0 0 14px}
+.card{background:var(--card);border-radius:18px;padding:16px;box-shadow:0 6px 20px rgba(20,50,90,.07);margin-bottom:14px}
+.brief{background:#eef7fb;border-radius:14px;padding:12px 14px;font-size:17px;margin-bottom:12px}
+.cvwrap{width:100%;border-radius:14px;overflow:hidden;background:#fbfdff;border:1px solid var(--line)}
+canvas{display:block;width:100%}
+.row{margin:10px 0}
+.lab{display:flex;justify-content:space-between;font-size:16px;color:var(--muted);margin-bottom:2px}
+.lab b{color:var(--acc);font-size:17px}
+input[type=range]{width:100%;height:38px;accent-color:var(--acc)}
+button{font:inherit;border:0;border-radius:14px;padding:14px 18px;background:var(--acc);color:#fff;font-size:19px;font-weight:600;width:100%;margin-top:10px;touch-action:manipulation}
+button.ghost{background:#e9f2f8;color:var(--acc)}
+button:disabled{opacity:.45}
+.out{margin-top:10px;font-size:17px}
+.res{border-radius:14px;padding:12px 14px;margin-top:12px;font-size:17px}
+.res.ok{background:#e9f8ef;border:1px solid #bfe8d2}
+.res.bad{background:#fdeeee;border:1px solid #f3c9c9}
+.res b{font-size:19px}
+.f{background:#f7f4ea;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:16px;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace}
+.dots{display:flex;gap:6px;justify-content:center;margin:10px 0 2px}
+.dot{width:26px;height:6px;border-radius:3px;background:#dbe7f2}
+.dot.on{background:var(--acc)}
+.dot.done{background:var(--ok)}
+.small{font-size:15px;color:var(--muted)}
+.center{text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>فيزياء 1 — لعبة القرارات</h1>
+  <p class="sub">ست محطات: ميكانيكا وحرارة. كل محطة قاعدة فيزيائية، ولازم تطبّقها بنفسك عشان تعدي.</p>
+  <div id="app"></div>
+</div>
+<script>
+"use strict";
+var G = 9.8, RGAS = 8.314;
+var app = document.getElementById('app');
+var stars = [0,0,0,0,0,0];
+var idx = 0;
+var activeStation = null;
+
+function el(tag, cls, html){
+  var e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(html != null) e.innerHTML = html;
+  return e;
+}
+function num(x, d){
+  if(d == null) d = 1;
+  var s = Number(x).toFixed(d);
+  return s;
+}
+function mkCanvas(root, aspect){
+  var wrap = el('div','cvwrap');
+  var c = document.createElement('canvas');
+  wrap.appendChild(c); root.appendChild(wrap);
+  var ctx = c.getContext('2d');
+  var obj = {c:c, ctx:ctx, W:0, H:0};
+  obj.fit = function(){
+    var w = wrap.clientWidth || 340;
+    var h = Math.round(w * aspect);
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+    c.style.width = w+'px'; c.style.height = h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    obj.W = w; obj.H = h;
+  };
+  obj.fit();
+  window.addEventListener('resize', obj.fit);
+  obj.dispose = function(){ window.removeEventListener('resize', obj.fit); };
+  return obj;
+}
+function slider(parent, label, min, max, step, value, unit){
+  var row = el('div','row');
+  var lab = el('div','lab');
+  var name = el('span',null,label);
+  var val = el('b',null, num(value, (step<0.1?2:(step<1?1:0)))+' '+unit);
+  lab.appendChild(name); lab.appendChild(val);
+  var inp = document.createElement('input');
+  inp.type='range'; inp.min=min; inp.max=max; inp.step=step; inp.value=value;
+  inp.addEventListener('input', function(){
+    val.textContent = num(parseFloat(inp.value), (step<0.1?2:(step<1?1:0)))+' '+unit;
+  });
+  row.appendChild(lab); row.appendChild(inp);
+  parent.appendChild(row);
+  return {
+    row: row,
+    get value(){ return parseFloat(inp.value); },
+    set: function(v){ inp.value = v; val.textContent = num(v,(step<0.1?2:(step<1?1:0)))+' '+unit; },
+    disable: function(b){ inp.disabled = b; }
+  };
+}
+function bigBtn(parent, text, id){
+  var b = el('button', null, text);
+  if(id) b.id = id;
+  parent.appendChild(b);
+  return b;
+}
+function loop(fn){
+  var last = performance.now(), id = null, stopped = false;
+  function frame(now){
+    if(stopped) return;
+    var dt = Math.min(0.05, (now-last)/1000); last = now;
+    fn(dt);
+    if(stopped) return;
+    id = requestAnimationFrame(frame);
+  }
+  id = requestAnimationFrame(frame);
+  return function(){ stopped = true; if(id) cancelAnimationFrame(id); };
+}
+
+/* ---------- station 1: projectile ---------- */
+function stProjectile(root, api){
+  root.appendChild(el('div','brief','الهدف على <b>60 متر</b>. ظبط السرعة الابتدائية والزاوية، والقذيفة لازم تنزل على الهدف (هامش ±2 م).'));
+  var cv = mkCanvas(root, 0.62);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sv = slider(ctl,'السرعة الابتدائية v',10,40,1,20,'م/ث');
+  var sa = slider(ctl,'زاوية الإطلاق θ',5,85,1,45,'°');
+  var btn = bigBtn(root,'اطلق القذيفة','run');
+  var out = el('div','out'); root.appendChild(out);
+  var TARGET = 60, TOL = 2, attempts = 3, ended = false;
+  var wx = 100, wy = 30, pos = null, trail = [], landX = null, stop = null;
+
+  function px(x){ return 34 + (x/wx)*(cv.W-56); }
+  function py(y){ return cv.H-34 - (y/wy)*(cv.H-64); }
+
+  function draw(){
+    var ctx = cv.ctx, W = cv.W, H = cv.H;
+    ctx.clearRect(0,0,W,H);
+    var sky = ctx.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,'#e8f4ff'); sky.addColorStop(1,'#fdfeff');
+    ctx.fillStyle = sky; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#d6ead0'; ctx.fillRect(0,H-30,W,30);
+    var tx = px(TARGET);
+    ctx.fillStyle = 'rgba(242,160,61,.35)';
+    ctx.fillRect(px(TARGET-TOL), H-30, Math.max(4, px(TARGET+TOL)-px(TARGET-TOL)), 30);
+    ctx.strokeStyle = '#8a5a00'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(tx,H-30); ctx.lineTo(tx,H-66); ctx.stroke();
+    ctx.fillStyle = '#f2a03d';
+    ctx.beginPath(); ctx.moveTo(tx,H-66); ctx.lineTo(tx+22,H-58); ctx.lineTo(tx,H-50); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5b7189'; ctx.font = '13px Tahoma';
+    ctx.fillText('60 م', tx-12, H-10);
+    // cannon
+    var bx = px(0), by = H-30;
+    var ang = -sa.value*Math.PI/180;
+    ctx.save(); ctx.translate(bx,by); ctx.rotate(ang);
+    ctx.fillStyle = '#37546f'; ctx.fillRect(0,-7,34,14);
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(bx,by,11,0,Math.PI*2); ctx.fillStyle='#24405a'; ctx.fill();
+    // trail
+    if(trail.length > 1){
+      ctx.strokeStyle = 'rgba(15,124,138,.55)'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      for(var i=0;i<trail.length;i++){
+        var p = trail[i];
+        if(i===0) ctx.moveTo(px(p.x), py(p.y)); else ctx.lineTo(px(p.x), py(p.y));
+      }
+      ctx.stroke();
+    }
+    if(pos){
+      ctx.beginPath(); ctx.arc(px(pos.x), py(pos.y), 7, 0, Math.PI*2);
+      ctx.fillStyle = '#0f7c8a'; ctx.fill();
+    }
+    if(landX != null){
+      ctx.strokeStyle = '#d64545'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px(landX), H-30, 9, 0, Math.PI*2); ctx.stroke();
+    }
+  }
+
+  function fire(){
+    if(ended) return;
+    var v = sv.value, th = sa.value*Math.PI/180;
+    var vx = v*Math.cos(th), vy0 = v*Math.sin(th);
+    var tf = 2*vy0/G, range = vx*tf, ymax = vy0*vy0/(2*G);
+    wx = Math.max(80, Math.ceil(Math.max(range, TARGET)*1.15/10)*10);
+    wy = Math.max(12, Math.ceil(ymax*1.25/5)*5);
+    trail = []; landX = null; out.innerHTML = '';
+    btn.disabled = true;
+    var t = 0;
+    if(stop) stop();
+    stop = loop(function(dt){
+      t += dt;
+      var x = vx*t, y = vy0*t - 0.5*G*t*t;
+      if(y < 0){ y = 0; }
+      pos = {x:x, y:y};
+      trail.push({x:x,y:y});
+      if(trail.length > 400) trail.shift();
+      draw();
+      if(y <= 0 && t > 0.05){
+        stop(); stop = null;
+        pos = null; landX = x;
+        draw();
+        attempts--;
+        var hit = Math.abs(x - TARGET) <= TOL;
+        out.innerHTML = 'المدى: <b>'+num(x,1)+' م</b> — الهدف على '+TARGET+' م.';
+        if(hit){
+          ended = true;
+          api.done(Math.max(1, attempts + 1), true,
+            '<b>وصلت الهدف.</b> المدى طلع '+num(x,1)+' م بالسرعة '+v+' م/ث وزاوية '+sa.value+'°.',
+            'R = v² · sin(2θ) / g');
+        } else if(attempts <= 0){
+          ended = true;
+          api.done(0, false,
+            '<b>خلّصت المحاولات.</b> آخر مدى '+num(x,1)+' م. عشان توصل 60 م: R = v² sin(2θ)/g، فأكبر مدى عند 45° هو v²/g — يعني محتاج v ≈ '+num(Math.sqrt(60*G),0)+' م/ث عند 45°.',
+            'R = v² · sin(2θ) / g');
+        } else {
+          btn.disabled = false;
+          out.appendChild(el('div','small','فاضل '+attempts+' محاولة'));
+        }
+      }
+    });
+  }
+
+  btn.addEventListener('click', fire);
+  draw();
+  return {destroy: function(){ if(stop) stop(); cv.dispose(); }};
+}
+
+/* ---------- station 2: Newton + friction ---------- */
+function stFriction(root, api){
+  var m = 8, mu = 0.35, pushT = 1.2;
+  var fk = mu*m*G;
+  root.appendChild(el('div','brief','صندوق <b>8 كجم</b> على أرضية معامل احتكاكها <b>0.35</b>. بتدفعه بقوة أفقية F لمدة <b>1.2 ثانية</b> وبعدها بيكمل لحد ما يقف. عايزه يقف بين <b>6 و8 متر</b>.'));
+  var cv = mkCanvas(root, 0.5);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sf = slider(ctl,'قوة الدفع F',20,100,1,55,'نيوتن');
+  var info = el('div','small','قوة الاحتكاك هنا = μmg = '+num(fk,1)+' نيوتن. أي قوة أقل من كده الصندوق مش هيتحرك.');
+  ctl.appendChild(info);
+  var btn = bigBtn(root,'ادفع الصندوق','run');
+  var out = el('div','out'); root.appendChild(out);
+  var attempts = 3, ended = false, x = 0, phase = 0, v = 0, stop = null;
+
+  function draw(){
+    var ctx = cv.ctx, W = cv.W, H = cv.H;
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#fdfbf6'; ctx.fillRect(0,0,W,H);
+    var xmax = 12;
+    function pxp(xm){ return 20 + (xm/xmax)*(W-40); }
+    var gy = H-34;
+    ctx.fillStyle = '#e8e2d5'; ctx.fillRect(0,gy,W,34);
+    // goal zone 6..8
+    ctx.fillStyle = 'rgba(28,158,99,.25)';
+    ctx.fillRect(pxp(6), gy-6, pxp(8)-pxp(6), 10);
+    ctx.fillStyle = '#1c9e63'; ctx.font = '13px Tahoma';
+    ctx.fillText('6–8 م', pxp(6), gy+22);
+    for(var i=0;i<=12;i+=2){
+      ctx.strokeStyle = '#d9d2c3'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pxp(i), gy); ctx.lineTo(pxp(i), gy+8); ctx.stroke();
+    }
+    // crate
+    var bx = pxp(Math.min(x, 11.4)), size = 34;
+    ctx.fillStyle = '#c98b3f'; ctx.fillRect(bx, gy-size, size, size);
+    ctx.strokeStyle = '#8a5a1e'; ctx.lineWidth = 2; ctx.strokeRect(bx, gy-size, size, size);
+    ctx.beginPath(); ctx.moveTo(bx,gy-size); ctx.lineTo(bx+size,gy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+size,gy-size); ctx.lineTo(bx,gy); ctx.stroke();
+    if(phase===1){
+      ctx.strokeStyle = '#0f7c8a'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(bx+size+2, gy-size/2); ctx.lineTo(bx+size+26, gy-size/2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx+size+26, gy-size/2); ctx.lineTo(bx+size+18, gy-size/2-6); ctx.moveTo(bx+size+26, gy-size/2); ctx.lineTo(bx+size+18, gy-size/2+6); ctx.stroke();
+    }
+  }
+
+  function push(){
+    if(ended) return;
+    var F = sf.value;
+    var a = (F - fk)/m;
+    btn.disabled = true; out.innerHTML = '';
+    x = 0; v = 0; phase = 1;
+    if(a <= 0){
+      draw();
+      attempts--;
+      out.innerHTML = 'القوة '+F+' نيوتن أقل من الاحتكاك '+num(fk,1)+' نيوتن، فالصندوق مكانش هيتحرك.';
+      afterMiss();
+      return;
+    }
+    var t1 = 0, total = 0;
+    var s1 = 0.5*a*pushT*pushT, v1 = a*pushT, s2 = (v1*v1)/(2*mu*G);
+    total = s1 + s2;
+    if(stop) stop();
+    stop = loop(function(dt){
+      dt = dt*0.55;
+      if(phase === 1){
+        t1 += dt;
+        v = a*t1; x = 0.5*a*t1*t1;
+        if(t1 >= pushT){ x = s1; v = v1; phase = 2; }
+      } else if(phase === 2){
+        v = v - mu*G*dt;
+        if(v <= 0){ v = 0; phase = 0; stop(); stop = null; finish(total); return; }
+        x += v*dt;
+      }
+      draw();
+    });
+  }
+
+  function finish(total){
+    attempts--;
+    draw();
+    out.innerHTML = 'الصندوق وقف عند <b>'+num(total,1)+' متر</b>.';
+    if(total >= 6 && total <= 8){
+      ended = true;
+      api.done(Math.max(1, attempts + 1), true,
+        '<b>وقف في المنطقة.</b> القوة '+sf.value+' نيوتن أعطت a = '+num((sf.value-fk)/m,2)+' م/ث²، والمسافة = ½at² + v²/(2μg).',
+        'a = (F − μmg)/m');
+    } else if(attempts <= 0){
+      ended = true;
+      api.done(0, false,
+        '<b>خلّصت المحاولات.</b> آخر مسافة '+num(total,1)+' م. المسافة الكلية = ½a(1.2)² + (a·1.2)²/(2μg) ≈ 0.72a + 0.21a²، وعشان تبقى 7 م لازم a ≈ 4.3 م/ث²، يعني F ≈ '+num(fk + 8*4.3,0)+' نيوتن.',
+        'a = (F − μmg)/m');
+    } else {
+      btn.disabled = false;
+      out.appendChild(el('div','small','فاضل '+attempts+' محاولة'));
+    }
+  }
+
+  function afterMiss(){
+    if(attempts <= 0){
+      ended = true;
+      api.done(0,false,'<b>خلّصت المحاولات.</b> لازم F أكبر من μmg = '+num(fk,1)+' نيوتن عشان يتحرك أصلًا.','a = (F − μmg)/m');
+    } else {
+      btn.disabled = false;
+      out.appendChild(el('div','small','فاضل '+attempts+' محاولة'));
+    }
+  }
+
+  btn.addEventListener('click', push);
+  draw();
+  return {destroy: function(){ if(stop) stop(); cv.dispose(); }};
+}
+
+/* ---------- station 3: energy / loop ---------- */
+function stLoop(root, api){
+  var R = 1.0;
+  root.appendChild(el('div','brief','كرة بتتحرك من غير احتكاك من ارتفاع <b>h</b> وتدخل لفة نصف قطرها <b>1 متر</b>. عايزها تلف اللفة كاملة من غير ما تسيب السكة.'));
+  var cv = mkCanvas(root, 0.62);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sh = slider(ctl,'ارتفاع البداية h',1.0,4.0,0.1,1.4,'م');
+  var btn = bigBtn(root,'شغّل الكرة','run');
+  var out = el('div','out'); root.appendChild(out);
+  var attempts = 3, ended = false, stop = null;
+  var ball = null, flying = null, trail = [];
+
+  function geo(){
+    var W = cv.W, H = cv.H;
+    var sy = Math.min((H-76)/4.6, (W-36)/5.4);
+    var base = H-34;
+    var x0 = (W - 5*sy)/2;
+    return {sy:sy, base:base, x0:x0, cx: x0 + 3*sy, R: R*sy, W:W, H:H};
+  }
+  function px(xm, g){ return g.x0 + xm*g.sy; }
+  function py(ym, g){ return g.base - ym*g.sy; }
+
+  function draw(){
+    var g = geo(), ctx = cv.ctx;
+    ctx.clearRect(0,0,cv.W,cv.H);
+    ctx.fillStyle = '#f7fbff'; ctx.fillRect(0,0,cv.W,cv.H);
+    ctx.fillStyle = '#e9eef5'; ctx.fillRect(0,g.base,cv.W,cv.H-g.base);
+    var x0 = px(0,g), x1 = px(3,g);
+    // ramp
+    ctx.strokeStyle = '#8aa2bb'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x0, py(sh.value,g)); ctx.lineTo(x1, g.base); ctx.stroke();
+    // loop
+    ctx.beginPath(); ctx.arc(x1, g.base - g.R, g.R, 0, Math.PI*2); ctx.stroke();
+    // height marks
+    ctx.fillStyle = '#5b7189'; ctx.font = '13px Tahoma';
+    ctx.fillText('h = '+num(sh.value,1)+' م', Math.max(4, x0-4), py(sh.value,g)-12);
+    ctx.fillText('2.5r = 2.5 م', x1 + 4, py(2.5,g) - 4);
+    // trail
+    if(trail.length>1){
+      ctx.strokeStyle = 'rgba(242,160,61,.7)'; ctx.lineWidth = 2; ctx.setLineDash([5,5]);
+      ctx.beginPath();
+      for(var i=0;i<trail.length;i++){
+        var p = trail[i];
+        if(i===0) ctx.moveTo(px(p.x,g), py(p.y,g)); else ctx.lineTo(px(p.x,g), py(p.y,g));
+      }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    if(ball){
+      ctx.beginPath(); ctx.arc(px(ball.x,g), py(ball.y,g), 9, 0, Math.PI*2);
+      ctx.fillStyle = '#0f7c8a'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+
+  function rampLen(h){ return Math.sqrt(9 + h*h); }
+  function posAt(s, h){
+    var L = rampLen(h);
+    if(s <= L){
+      var t = s/L;
+      return {x: 3*t, y: h*(1-t)};
+    }
+    var phi = -Math.PI/2 + (s-L)/R;
+    return {x:3 + R*Math.cos(phi), y:R + R*Math.sin(phi), phi:phi};
+  }
+
+  function run(){
+    if(ended) return;
+    var h = sh.value;
+    btn.disabled = true; out.innerHTML = '';
+    trail = []; flying = null;
+    var s = 0, topDone = false;
+    ball = posAt(0,h);
+    if(stop) stop();
+    stop = loop(function(dt){
+      dt = dt*0.6;
+      var p = ball;
+      var v = Math.sqrt(Math.max(0.0001, 2*G*(h - p.y)));
+      if(v < 0.12 && s > 0.2){
+        stop(); stop = null; ball = p; draw();
+        attempts--;
+        out.innerHTML = 'الكرة وقفت عند ارتفاع '+num(p.y,1)+' م — مش وصلت القمة أصلًا.';
+        miss('الطاقة الكامنة عند h لازم تكفي توصل قمة اللفة على ارتفاع 2r = 2 م، وفاضل سرعة.');
+        return;
+      }
+      if(flying){
+        flying.vy -= G*dt;
+        flying.x += flying.vx*dt;
+        flying.y += flying.vy*dt;
+        ball = {x:flying.x, y:Math.max(0,flying.y)};
+        trail.push({x:ball.x, y:ball.y});
+        if(ball.y <= 0.01){
+          stop(); stop = null; draw();
+          attempts--;
+          out.innerHTML = 'الكرة سابت السكة عند القمة ووقعت.';
+          miss('عشان تفضل ملامسة للسكة عند القمة لازم v² ≥ gr. عندك v² = 2g(h − 2r).');
+          return;
+        }
+        draw(); return;
+      }
+      s += v*dt;
+      var np = posAt(s, h);
+      if(np.phi != null && !topDone && np.phi >= Math.PI/2){
+        topDone = true;
+        var vTop2 = 2*G*(h - 2*R);
+        if(vTop2 < G*R){
+          flying = {x:3, y:2*R, vx:-Math.sqrt(Math.max(0.01,vTop2)), vy:0};
+          ball = {x:3,y:2*R};
+          draw(); return;
+        }
+      }
+      if(s >= rampLen(h) + 2*Math.PI*R){
+        stop(); stop = null; ball = pos2End(h); draw();
+        attempts--;
+        ended = true;
+        api.done(Math.max(1, attempts + 1), true,
+          '<b>اللفة كاملة.</b> عند القمة كانت v = '+num(Math.sqrt(2*G*(h-2*R)),1)+' م/ث، وشرط البقاء على السكة v² ≥ gr = '+num(G*R,1)+'.',
+          'h ≥ 2.5r  ⟸  v_top² = 2g(h − 2r) ≥ gr');
+        return;
+      }
+      ball = np;
+      trail.push({x:np.x,y:np.y});
+      if(trail.length>600) trail.shift();
+      draw();
+    });
+  }
+  function pos2End(h){
+    var phi = 3*Math.PI/2;
+    return {x:3 + R*Math.cos(phi), y:R + R*Math.sin(phi)};
+  }
+  function miss(why){
+    if(attempts <= 0){
+      ended = true;
+      api.done(0,false,'<b>خلّصت المحاولات.</b> '+why+' الارتفاع المطلوب 2.5r = 2.5 م على الأقل.','h ≥ 2.5r');
+    } else {
+      btn.disabled = false;
+      out.appendChild(el('div','small','فاضل '+attempts+' محاولة'));
+    }
+  }
+
+  btn.addEventListener('click', run);
+  draw();
+  return {destroy: function(){ if(stop) stop(); cv.dispose(); }};
+}
+
+/* ---------- station 4: circuit ---------- */
+function stCircuit(root, api){
+  var V = 12, r = 0.5, R1 = 2, R2 = 12, target = 1.2;
+  root.appendChild(el('div','brief','بطارية <b>12 فولت</b> ومقاومة داخلية <b>0.5 أوم</b>. R1 = 2Ω على التوالي، و R2 = 12Ω متوازية مع R3. ظبط R3 عشان الأمبير يقرأ <b>1.2 أمبير</b> (هامش ±0.03).'));
+  var cv = mkCanvas(root, 0.52);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sr = slider(ctl,'المقاومة R3',1,30,1,10,'أوم');
+  var btn = bigBtn(root,'اقيس التيار','run');
+  var out = el('div','out'); root.appendChild(out);
+  var attempts = 3, ended = false, amps = null;
+
+  function calc(){
+    var r3 = sr.value;
+    var rp = (R2*r3)/(R2+r3);
+    var req = r + R1 + rp;
+    return {r3:r3, rp:rp, req:req, I:V/req};
+  }
+  function draw(){
+    var ctx = cv.ctx, W = cv.W, H = cv.H, c = calc();
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#fbfdff'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle = '#37546f'; ctx.lineWidth = 3;
+    var x0 = 40, x1 = W-40, y0 = 40, y1 = H-40;
+    ctx.strokeRect(x0, y0, x1-x0, y1-y0);
+    // battery
+    ctx.fillStyle = '#fff'; ctx.fillRect(x0-14, H/2-22, 28, 44);
+    ctx.strokeStyle = '#37546f'; ctx.strokeRect(x0-14, H/2-22, 28, 44);
+    ctx.fillStyle = '#12233a'; ctx.font = 'bold 14px Tahoma'; ctx.textAlign='center';
+    ctx.fillText('12V', x0, H/2+5);
+    // R1 top
+    ctx.fillStyle = '#0f7c8a'; ctx.fillRect(W/2-30, y0-12, 60, 24);
+    ctx.fillStyle = '#fff'; ctx.fillText('R1', W/2, y0+5);
+    // ammeter left
+    ctx.beginPath(); ctx.arc(x0, H/2, 22, 0, Math.PI*2); ctx.fillStyle='#fff'; ctx.fill(); ctx.strokeStyle='#37546f'; ctx.stroke();
+    ctx.fillStyle='#12233a'; ctx.fillText('A', x0, H/2+5);
+    // parallel part right
+    var bx = x1, my = H/2;
+    ctx.strokeStyle = '#37546f';
+    ctx.beginPath(); ctx.moveTo(bx, y0); ctx.lineTo(bx, my-40); ctx.moveTo(bx, my+40); ctx.lineTo(bx, y1); ctx.stroke();
+    ctx.fillStyle = '#c98b3f'; ctx.fillRect(bx-46, my-52, 34, 24);
+    ctx.fillStyle = '#fff'; ctx.fillText('R2', bx-29, my-35);
+    ctx.fillStyle = '#7a5cd6'; ctx.fillRect(bx-46, my+28, 34, 24);
+    ctx.fillStyle = '#fff'; ctx.fillText('R3', bx-29, my+45);
+    ctx.strokeStyle = '#37546f';
+    ctx.beginPath();
+    ctx.moveTo(bx-12, my-40); ctx.lineTo(bx-12, my+40);
+    ctx.moveTo(bx-12, my-40); ctx.lineTo(bx, my-40);
+    ctx.moveTo(bx-12, my+40); ctx.lineTo(bx, my+40);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#5b7189'; ctx.font = '14px Tahoma';
+    ctx.fillText('R_eq = '+num(c.req,2)+' Ω', W-14, H-14);
+    if(amps != null){
+      ctx.fillStyle = amps ? '#1c9e63' : '#d64545';
+      ctx.font = 'bold 18px Tahoma';
+      ctx.fillText('I = '+num(c.I,2)+' A', W-14, y0+26);
+    }
+    ctx.textAlign = 'start';
+  }
+  function measure(){
+    if(ended) return;
+    var c = calc();
+    amps = Math.abs(c.I - target) <= 0.03;
+    draw();
+    attempts--;
+    if(amps){
+      ended = true;
+      api.done(Math.max(1, attempts + 1), true,
+        '<b>التيار مظبوط.</b> R3 = '+c.r3+'Ω ← التوازي '+num(c.rp,2)+'Ω، والمقاومة الكلية '+num(c.req,2)+'Ω، فـ I = 12/'+num(c.req,2)+' = '+num(c.I,2)+' A.',
+        'R_eq = r + R1 + R2R3/(R2+R3) ,  I = V/R_eq');
+    } else if(attempts <= 0){
+      ended = true;
+      api.done(0,false,'<b>خلّصت المحاولات.</b> عشان I = 1.2A لازم R_eq = 10Ω، يعني جزء التوازي 7.5Ω، وده بيحصل عند R3 = 20Ω.',
+        'R_eq = r + R1 + R2R3/(R2+R3)');
+    } else {
+      out.innerHTML = 'الأمبير قرأ <b>'+num(c.I,2)+' A</b>. فاضل '+attempts+' محاولة.';
+    }
+  }
+  sr.row.addEventListener('input', function(){ amps = null; draw(); });
+  btn.addEventListener('click', measure);
+  draw();
+  return {destroy: function(){ cv.dispose(); }};
+}
+
+/* ---------- station 5: specific heat ---------- */
+function stHeat(root, api){
+  var m = 0.5, c = 4186, T0 = 20, Ttarget = 60;
+  root.appendChild(el('div','brief','<b>0.5 كجم ماء</b> عند <b>20°C</b>. سخّانه بسخّان قدرته P ولمدة t. عايزه يوصل <b>60°C</b> (هامش ±2 درجة) ومن غير ما يغلي.'));
+  var cv = mkCanvas(root, 0.4);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sp = slider(ctl,'قدرة السخّان P',200,2000,50,500,'واط');
+  var st = slider(ctl,'المدة t',10,300,5,60,'ثانية');
+  var btn = bigBtn(root,'سخّن','run');
+  var out = el('div','out'); root.appendChild(out);
+  var attempts = 3, ended = false, shown = null;
+
+  function calc(){ return {Q: sp.value*st.value, dT: (sp.value*st.value)/(m*c)}; }
+  function draw(){
+    var ctx = cv.ctx, W = cv.W, H = cv.H;
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#fbfdff'; ctx.fillRect(0,0,W,H);
+    var x = W*0.22, y = 40, w = W*0.56, h = H-80;
+    ctx.strokeStyle = '#8aa2bb'; ctx.lineWidth = 4; ctx.strokeRect(x,y,w,h);
+    var T = shown == null ? T0 : Math.min(100, T0 + shown.dT);
+    var frac = (T-0)/100;
+    ctx.fillStyle = T > 85 ? '#e07b5a' : '#7fc8d8';
+    ctx.fillRect(x+4, y+h-4-(h-8)*frac, w-8, (h-8)*frac);
+    ctx.fillStyle = '#12233a'; ctx.font = 'bold 20px Tahoma'; ctx.textAlign='center';
+    ctx.fillText('T = '+num(T,1)+'°C', x+w/2, y-14);
+    ctx.font = '14px Tahoma'; ctx.fillStyle = '#5b7189';
+    ctx.fillText('الهدف 60°C', x+w/2, y+h+24);
+    ctx.textAlign='start';
+  }
+  function heat(){
+    if(ended) return;
+    var r = calc();
+    shown = r; draw();
+    attempts--;
+    var T = T0 + r.dT;
+    var hit = Math.abs(T - Ttarget) <= 2;
+    if(hit){
+      ended = true;
+      api.done(Math.max(1, attempts + 1), true,
+        '<b>وصلت الحرارة.</b> Q = P·t = '+num(r.Q,0)+' جول، و ΔT = Q/(mc) = '+num(r.dT,1)+'° → T = '+num(T,1)+'°C.',
+        'Q = mcΔT  ,  Q = P·t');
+    } else if(T >= 100){
+      if(attempts <= 0){ ended = true; api.done(0,false,'<b>المية غلت.</b> الطاقة كانت أكبر من اللازم. المطلوب Q = mcΔT = '+num(m*c*(Ttarget-T0),0)+' جول بالظبط.','Q = mcΔT'); }
+      else { out.innerHTML = 'المية وصلت 100°C وغلت. قلل الطاقة. فاضل '+attempts+' محاولة.'; }
+    } else if(attempts <= 0){
+      ended = true;
+      api.done(0,false,'<b>خلّصت المحاولات.</b> عشان ترفع 0.5 كجم ماء 40 درجة محتاج Q = mcΔT = '+num(m*c*40,0)+' جول. يعني مثلًا 1000 واط لمدة '+num(m*c*40/1000,0)+' ثانية.','Q = mcΔT  ,  Q = P·t');
+    } else {
+      out.innerHTML = 'الحرارة وصلت <b>'+num(T,1)+'°C</b>. فاضل '+attempts+' محاولة.';
+    }
+  }
+  sp.row.addEventListener('input', function(){ shown = null; draw(); });
+  st.row.addEventListener('input', function(){ shown = null; draw(); });
+  btn.addEventListener('click', heat);
+  draw();
+  return {destroy: function(){ cv.dispose(); }};
+}
+
+/* ---------- station 6: ideal gas ---------- */
+function stGas(root, api){
+  var n = 0.05, T = 300, targetP = 101325;
+  root.appendChild(el('div','brief','<b>0.05 مول</b> غاز مثالي عند <b>300 كلفن</b> في مكبس. غيّر الحجم V عشان الضغط يبقى <b>1 atm</b> (101325 باسكال، هامش ±1%).'));
+  var cv = mkCanvas(root, 0.52);
+  var ctl = el('div'); root.appendChild(ctl);
+  var sv = slider(ctl,'الحجم V',0.5,3.0,0.01,2.0,'لتر');
+  var btn = bigBtn(root,'اقيس الضغط','run');
+  var out = el('div','out'); root.appendChild(out);
+  var attempts = 3, ended = false, shown = null;
+
+  function calc(){
+    var Vm3 = sv.value/1000;
+    var P = n*RGAS*T/Vm3;
+    return {V: sv.value, P: P, atm: P/101325, PV: P*Vm3};
+  }
+  function draw(){
+    var ctx = cv.ctx, W = cv.W, H = cv.H, c = calc();
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#fbfdff'; ctx.fillRect(0,0,W,H);
+    var maxV = 3.0;
+    var w = (W-80) * (c.V/maxV), h = H-80;
+    var x = 40, y = 40;
+    ctx.strokeStyle = '#8aa2bb'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y+h); ctx.lineTo(x+w, y+h); ctx.lineTo(x+w, y); ctx.stroke();
+    // piston
+    ctx.fillStyle = '#37546f'; ctx.fillRect(x+w-8, y-6, 14, h+12);
+    // molecules
+    ctx.fillStyle = 'rgba(15,124,138,.55)';
+    var count = 34;
+    for(var i=0;i<count;i++){
+      var px2 = x + 12 + ((i*37)%Math.max(12, w-24));
+      var py2 = y + 14 + ((i*53)%(h-28));
+      ctx.beginPath(); ctx.arc(px2, py2, 3, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle = '#12233a'; ctx.font = 'bold 19px Tahoma'; ctx.textAlign='center';
+    ctx.fillText('P = '+num(c.atm,2)+' atm', W/2, H-14);
+    ctx.font = '14px Tahoma'; ctx.fillStyle = '#5b7189';
+    ctx.fillText('PV = '+num(c.PV,0)+' جول (ثابت عند T ثابت)', W/2, y-14);
+    ctx.textAlign='start';
+  }
+  function measure(){
+    if(ended) return;
+    var c = calc();
+    shown = c; draw();
+    attempts--;
+    var ok = Math.abs(c.atm - 1) <= 0.01;
+    if(ok){
+      ended = true;
+      api.done(Math.max(1, attempts + 1), true,
+        '<b>الضغط مظبوط.</b> V = '+num(c.V,2)+' لتر عند 300K بيدّي 1 atm، و PV = '+num(c.PV,0)+' جول ثابت.',
+        'PV = nRT');
+    } else if(attempts <= 0){
+      ended = true;
+      api.done(0,false,'<b>خلّصت المحاولات.</b> V = nRT/P = 0.05×8.314×300/101325 = '+num(n*RGAS*T/101325*1000,2)+' لتر.','PV = nRT');
+    } else {
+      out.innerHTML = 'الضغط <b>'+num(c.atm,2)+' atm</b>. فاضل '+attempts+' محاولة.';
+    }
+  }
+  sv.row.addEventListener('input', function(){ shown = null; draw(); });
+  btn.addEventListener('click', measure);
+  draw();
+  return {destroy: function(){ cv.dispose(); }};
+}
+
+var STATIONS = [
+  {title:'1. المقذوفات — المدفع', make: stProjectile,
+   formula:'R = v² · sin(2θ) / g'},
+  {title:'2. نيوتن التاني والاحتكاك — الصندوق', make: stFriction,
+   formula:'a = (F − μmg)/m'},
+  {title:'3. حفظ الطاقة — اللفة', make: stLoop,
+   formula:'h ≥ 2.5r'},
+  {title:'4. الدوائر — الأمبير', make: stCircuit,
+   formula:'R_eq = r + R1 + R2R3/(R2+R3)'},
+  {title:'5. الحرارة النوعية — السخّان', make: stHeat,
+   formula:'Q = mcΔT , Q = P·t'},
+  {title:'6. الغاز المثالي — المكبس', make: stGas,
+   formula:'PV = nRT'}
+];
+
+function dots(){
+  var d = el('div','dots');
+  for(var i=0;i<STATIONS.length;i++){
+    var s = el('div','dot');
+    if(i < idx) s.className = 'dot done';
+    if(i === idx) s.className = 'dot on';
+    d.appendChild(s);
+  }
+  return d;
+}
+
+function renderStation(){
+  app.innerHTML = '';
+  var card = el('div','card');
+  var head = el('div','small','المحطة '+(idx+1)+' من '+STATIONS.length);
+  card.appendChild(head);
+  var h2 = el('h2',null,STATIONS[idx].title);
+  card.appendChild(h2);
+  card.appendChild(dots());
+  app.appendChild(card);
+  var body = el('div','card');
+  app.appendChild(body);
+
+  var finished = false;
+  var api = {
+    done: function(st, ok, detail, formula){
+      if(finished) return;
+      finished = true;
+      stars[idx] = Math.max(stars[idx], st);
+      var res = el('div','res '+(ok?'ok':'bad'));
+      res.id = 'result';
+      res.innerHTML = '<div><b>النتيجة</b></div>' + detail +
+        '<div class="f">'+(formula || STATIONS[idx].formula)+'</div>';
+      try { res.scrollIntoView({behavior:'smooth', block:'center'}); } catch(e) {}
+      body.appendChild(res);
+      var nb = el('button', null, idx < STATIONS.length-1 ? 'المحطة التالية' : 'شوف النتيجة النهائية');
+      nb.id = 'next';
+      nb.addEventListener('click', function(){ idx++; if(idx >= STATIONS.length) renderFinal(); else renderStation(); });
+      body.appendChild(nb);
+      // disable controls
+      var inputs = body.querySelectorAll('input, button');
+      for(var i=0;i<inputs.length;i++){ if(inputs[i].id !== 'next') inputs[i].disabled = true; }
+    }
+  };
+  activeStation = STATIONS[idx].make(body, api);
+}
+
+function renderFinal(){
+  app.innerHTML = '';
+  var total = 0;
+  for(var i=0;i<stars.length;i++) total += stars[i];
+  var card = el('div','card');
+  card.appendChild(el('h2',null,'النتيجة النهائية'));
+  card.appendChild(el('div','center','<b style="font-size:26px">'+total+' / '+(STATIONS.length*3)+'</b>'));
+  card.appendChild(el('p','small','كل محطة بتدي 3 نجوم لو حليتها من أول محاولة، و2 لو من التانية، و1 لو من التالتة.'));
+  var list = el('div');
+  for(var j=0;j<STATIONS.length;j++){
+    list.appendChild(el('div','row','<b>'+STATIONS[j].title+'</b> — '+stars[j]+'/3<div class="f">'+STATIONS[j].formula+'</div>'));
+  }
+  card.appendChild(list);
+  var again = el('button',null,'العب تاني');
+  again.id = 'restart';
+  again.addEventListener('click', function(){ stars=[0,0,0,0,0,0]; idx=0; renderStation(); });
+  card.appendChild(again);
+  app.appendChild(card);
+}
+
+function renderIntro(){
+  app.innerHTML = '';
+  var card = el('div','card');
+  card.appendChild(el('div','small','ست محطات — ميكانيكا وحرارة'));
+  card.appendChild(el('h2',null,'إزاي اللعبة شغالة'));
+  card.appendChild(el('p',null,'كل محطة فيها مسألة حقيقية بأرقامها. انت اللي بتظبط المتغيرات وتشغّل، والفيزياء هي اللي بتحكم. عندك 3 محاولات في كل محطة.'));
+  card.appendChild(el('p','small','القواعد: مفيش اختيارات من متعدد. لازم تحسب أو تجرب وتفهم ليه النتيجة طلعت كده.'));
+  var b = el('button',null,'ابدأ اللعب');
+  b.id = 'start';
+  b.addEventListener('click', function(){ idx = 0; renderStation(); });
+  card.appendChild(b);
+  app.appendChild(card);
+}
+
+renderIntro();
+</script>
+</body>
+</html>
